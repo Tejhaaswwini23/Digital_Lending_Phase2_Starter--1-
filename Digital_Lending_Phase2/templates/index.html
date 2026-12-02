@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Digital Lending Risk Assessment</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand-mark">DL</div>
+    <div class="brand-text"><strong>CreditLens</strong><span>Risk Intelligence</span></div>
+    <div class="nav-label">WORKSPACE</div>
+    <a class="nav-item active" href="#overview">▦ &nbsp; Overview</a>
+    <a class="nav-item" href="#assess">◉ &nbsp; Assess borrower</a>
+    <a class="nav-item" href="#history">◷ &nbsp; Recent assessments</a>
+    <div class="sidebar-note"><strong>Student project demo</strong><p>Rule-based scoring + credit analytics + optional Gemini explanation.</p></div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div><div class="eyebrow">CREDIT ANALYTICS / OVERVIEW</div><h1>Digital Lending Risk Assessment</h1><p class="subheading">A clear view of borrower risk patterns and individual assessments.</p></div>
+      <div class="status-pill"><span></span> Local demo</div>
+    </header>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    {% if not dataset_ready %}
+      <section class="panel warning"><h2>Dataset file not found</h2><p>Place <code>risk_assessment_results.csv</code> in the same folder as <code>app.py</code>, then refresh.</p></section>
+    {% endif %}
+
+    <section id="overview" class="stats-grid">
+      <div class="stat-card"><div class="stat-label">Borrower records</div><div class="stat-value">{{ "{:,}".format(stats.get("borrowers", 0)) }}</div><div class="stat-foot">Records in results CSV</div></div>
+      <div class="stat-card"><div class="stat-label">Observed default rate</div><div class="stat-value">{{ "%.2f"|format(stats.get("default_rate", 0)) }}<small>%</small></div><div class="stat-foot">Loan status = 1</div></div>
+      <div class="stat-card"><div class="stat-label">Average loan amount</div><div class="stat-value">{{ "{:,.0f}".format(stats.get("average_loan", 0)) }}</div><div class="stat-foot">Dataset average</div></div>
+      <div class="stat-card"><div class="stat-label">High-risk records</div><div class="stat-value">{{ "{:,}".format(stats.get("high_risk", 0)) }}</div><div class="stat-foot">{{ "%.1f"|format(stats.get("high_risk_share", 0)) }}% of dataset</div></div>
+    </section>
+
+    <section class="chart-grid">
+      <div class="panel chart-panel"><div class="panel-heading"><div><div class="eyebrow">PORTFOLIO MIX</div><h2>Risk distribution</h2></div></div>{% if risk_chart %}{{ risk_chart|safe }}{% else %}<p>Charts appear after the CSV is added.</p>{% endif %}</div>
+      <div class="panel chart-panel"><div class="panel-heading"><div><div class="eyebrow">HISTORICAL PATTERN</div><h2>Observed defaults by risk group</h2></div></div>{% if default_chart %}{{ default_chart|safe }}{% else %}<p>Charts appear after the CSV is added.</p>{% endif %}</div>
+    </section>
+    <section class="panel chart-panel grade-panel"><div class="panel-heading"><div><div class="eyebrow">BORROWER PROFILE</div><h2>Loan grade distribution</h2></div></div>{% if grade_chart %}{{ grade_chart|safe }}{% else %}<p>Charts appear after the CSV is added.</p>{% endif %}</section>
+
+    <section id="assess" class="section-head"><div><div class="eyebrow">INDIVIDUAL CHECK</div><h2>Assess a borrower</h2><p>Enter the four inputs used by the current rule-based scoring engine.</p></div></section>
+    <section class="panel assessment-layout">
+      <form method="POST" class="borrower-form">
+        <div class="form-field"><label for="loan_grade">Loan grade</label><select id="loan_grade" name="loan_grade">{% for grade in "ABCDEFG" %}<option value="{{ grade }}" {% if form_values.loan_grade == grade %}selected{% endif %}>Grade {{ grade }}</option>{% endfor %}</select><small>A is assigned fewer points; G is assigned more points.</small></div>
+        <div class="form-field"><label for="previous_default">Previous default recorded?</label><select id="previous_default" name="previous_default"><option value="N" {% if form_values.previous_default == "N" %}selected{% endif %}>No</option><option value="Y" {% if form_values.previous_default == "Y" %}selected{% endif %}>Yes</option></select></div>
+        <div class="form-field"><label for="loan_percent_income">Loan-to-income ratio (decimal)</label><input id="loan_percent_income" name="loan_percent_income" type="number" min="0" max="1" step="0.01" value="{{ form_values.loan_percent_income }}" required><small>Example: 0.20 means the loan is 20% of annual income.</small></div>
+        <div class="form-field"><label for="loan_int_rate">Interest rate (%)</label><input id="loan_int_rate" name="loan_int_rate" type="number" min="0" max="100" step="0.01" value="{{ form_values.loan_int_rate }}" required></div>
+        <div class="button-row"><button class="primary-button" type="submit" name="action" value="assess">Calculate risk</button><button class="secondary-button" type="submit" name="action" value="explain">Generate AI explanation</button></div>
+        <p class="form-footnote">The score is rule-based and for academic demonstration only. It is not a trained ML prediction or real lending decision.</p>
+      </form>
+      <div class="result-area">
+        {% if assessment %}
+          <div class="result-card">
+            <div class="result-top"><span class="eyebrow">ASSESSMENT RESULT</span><span class="risk-badge {{ assessment.risk_category|lower|replace(' ', '-') }}">{{ assessment.risk_category }}</span></div>
+            <div class="score-line"><span class="score-number">{{ assessment.risk_score }}</span><span class="score-denom">/ 100<br>risk score</span></div>
+            <div class="score-track"><div class="score-fill {{ assessment.risk_category|lower|replace(' ', '-') }}" style="width: {{ assessment.risk_score }}%"></div></div>
+            <h3>Factors flagged by the rules</h3>
+            {% if assessment.risk_factors %}<ul class="factor-list">{% for factor in assessment.risk_factors.split(", ") %}<li>{{ factor }}</li>{% endfor %}</ul>{% else %}<p class="muted">No higher-risk factors were flagged by these rules.</p>{% endif %}
+          </div>
+          {% if ai_explanation %}<div class="ai-card"><div class="ai-title">✦ Gemini explanation</div><div class="ai-copy">{{ ai_explanation|markdown|safe }}</div></div>{% endif %}
+        {% else %}
+          <div class="empty-result"><div class="empty-icon">↗</div><h3>Your result will appear here</h3><p>Submit the form to see the risk score, category, and factors that contributed to it.</p></div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section id="history" class="section-head"><div><div class="eyebrow">LOCAL ACTIVITY</div><h2>Recent assessments</h2><p>Stored locally in the SQLite database on this computer.</p></div></section>
+    <section class="panel table-panel">
+      {% if history %}
+      <div class="table-scroll"><table><thead><tr><th>Time</th><th>Grade</th><th>Prior default</th><th>Loan / income</th><th>Interest</th><th>Score</th><th>Category</th></tr></thead><tbody>
+      {% for row in history %}<tr><td>{{ row.created_at }}</td><td>{{ row.loan_grade }}</td><td>{{ "Yes" if row.previous_default == "Y" else "No" }}</td><td>{{ "%.0f"|format(row.loan_percent_income * 100) }}%</td><td>{{ "%.2f"|format(row.loan_int_rate) }}%</td><td><strong>{{ row.risk_score }}</strong></td><td><span class="risk-badge {{ row.risk_category|lower|replace(' ', '-') }}">{{ row.risk_category }}</span></td></tr>{% endfor %}
+      </tbody></table></div>
+      {% else %}<div class="empty-history">No assessments saved yet. Calculate a borrower risk score to create the first entry.</div>{% endif %}
+    </section>
+
+    <footer>CreditLens · Academic prototype · Not for real-world credit decisions</footer>
+  </main>
+</body>
+</html>
